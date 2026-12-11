@@ -5,12 +5,8 @@ import { MODULES } from '@/lib/modules';
 export default function HomePage() {
   return (
     <div className="space-y-8">
-      <section className="rounded-2xl border border-slate-200 bg-white px-6 py-8 text-center shadow-sm">
-        <h1 className="text-base font-semibold tracking-wide text-brand-800 sm:text-lg">
-          特別活動安排
-        </h1>
-        <p className="mt-1 text-[12px] text-slate-500">Special Event Arrangement</p>
-        <p className="mx-auto mt-4 max-w-lg text-[12px] leading-relaxed text-slate-400">
+      <section className="text-center mt-4 mb-8">
+        <p className="mx-auto max-w-lg text-sm leading-relaxed text-slate-500">
           請選擇所需服務模組
           <br />
           Please select a service module below
