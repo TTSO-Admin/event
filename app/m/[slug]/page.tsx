@@ -1,4 +1,5 @@
 // app/m/[slug]/page.tsx
+import RoomBookingForm from '@/components/RoomBookingForm';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
@@ -71,7 +72,11 @@ export default async function ModulePage({ params }: { params: { slug: string } 
         <AdminPanel mod={mod} records={records} />
       ) : (
         <>
-          <BookingForm mod={mod} />
+          {mod.key === 'room' ? (
+            <RoomBookingForm mod={mod} />
+          ) : (
+            <BookingForm mod={mod} />
+          )}
           <UserBookingList mod={mod} records={mine} />
         </>
       )}
