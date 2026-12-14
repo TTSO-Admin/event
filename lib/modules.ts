@@ -70,7 +70,7 @@ export const MODULES: ModuleDef[] = [
     sheetName: 'RoomBookings',
     passwordEnv: 'ADMIN_PASSWORD_ROOM',
     icon: 'M3 21h18M6 21V9l6-4 6 4v12M10 21v-5h4v5',
-    fields: [
+        fields: [
       { key: 'name', labelZh: '負責人姓名', labelEn: 'Person in Charge', type: 'text', required: true },
       { key: 'email', labelZh: '聯絡電郵', labelEn: 'Contact Email', type: 'text', required: true },
       { key: 'eventName', labelZh: '活動名稱', labelEn: 'Event Name', type: 'text', required: true },
@@ -78,6 +78,7 @@ export const MODULES: ModuleDef[] = [
       { key: 'entries', labelZh: '預約詳情 (JSON)', labelEn: 'Booking Details', type: 'textarea' },
       { key: 'attendees', labelZh: '參加者', labelEn: 'Attendees', type: 'text' },
       { key: 'studentGroups', labelZh: '參與學生班別/群組', labelEn: 'Student Groups', type: 'text' },
+      { key: 'remarks', labelZh: '備註', labelEn: 'Remarks', type: 'text' }, // 新增這行
     ],
   },
   {

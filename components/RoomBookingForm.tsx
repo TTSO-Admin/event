@@ -6,13 +6,7 @@ import type { ModuleDef } from '@/lib/modules';
 import { useSession } from 'next-auth/react';
 
 const VENUES = ['禮堂', '操場', '圖書館', '音樂室', '視藝室', '活動室', '會議室'];
-// 模擬管理員設定的學生選項（包含群組與獨立班別）
-const STUDENT_OPTIONS = [
-  '全體學生', 
-  '1A班', '1B班', '2A班', '2B班', 
-  '家長義工隊',
-  '校隊成員 / 個別獲選學生' // 新增這個特殊選項
-];
+const STUDENT_OPTIONS = ['全體學生', '1A班', '1B班', '2A班', '2B班', '家長義工隊', '校隊成員 / 個別獲選學生'];
 
 interface Entry {
   id: number;
@@ -26,7 +20,6 @@ interface Entry {
   venues: string[];
 }
 
-// 將日曆獨立成一個元件，解決 Hooks 數量報錯的問題
 function CalendarPicker({ entry, toggleDate }: { entry: Entry, toggleDate: (id: number, date: string) => void }) {
   const [monthOffset, setMonthOffset] = useState(0);
   const d = new Date(); d.setMonth(d.getMonth() + monthOffset);
@@ -69,20 +62,20 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
   const [email, setEmail] = useState('');
   const [eventName, setEventName] = useState('');
   
-  // 多個預約條目
   const [entries, setEntries] = useState<Entry[]>([
     { id: Date.now(), dates: [], startTime: '', endTime: '', needSetup: false, setupTime: '', needCleanup: false, cleanupTime: '', venues: [] }
   ]);
   
   const [attendees, setAttendees] = useState<string[]>([]);
   const [studentMode, setStudentMode] = useState<'same' | 'different'>('same');
-  const [sameStudentsGroup, setSameStudentsGroup] = useState('');
-  const [differentStudents, setDifferentStudents] = useState<Record<string, string>>({});
+  const [sameStudentsGroups, setSameStudentsGroups] = useState<string[]>([]);
+  const [differentStudents, setDifferentStudents] = useState<Record<string, string[]>>({});
+  
+  const [tempSameGroup, setTempSameGroup] = useState('');
+  const [tempDiffGroups, setTempDiffGroups] = useState<Record<string, string>>({});
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  
-  // 衝突彈窗狀態
   const [conflicts, setConflicts] = useState<any[] | null>(null);
 
   useEffect(() => {
@@ -92,17 +85,14 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
     }
   }, [session]);
 
-  // 新增條目
   const addEntry = () => {
     setEntries([...entries, { id: Date.now(), dates: [], startTime: '', endTime: '', needSetup: false, setupTime: '', needCleanup: false, cleanupTime: '', venues: [] }]);
   };
 
-  // 更新條目
   const updateEntry = (id: number, field: keyof Entry, value: any) => {
     setEntries(entries.map(e => e.id === id ? { ...e, [field]: value } : e));
   };
 
-  // 日曆點擊
   const toggleDate = (id: number, dateStr: string) => {
     const entry = entries.find(e => e.id === id);
     if (!entry) return;
@@ -125,7 +115,6 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
     setAttendees(prev => prev.includes(type) ? prev.filter(t => t !== type) : [...prev, type]);
   };
 
-  // 取得所有時段 (供不同時段不同學生使用)
   const getAllSlots = () => {
     const slots: { key: string; label: string }[] = [];
     entries.forEach(e => {
@@ -139,15 +128,42 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
     return slots.sort((a, b) => a.key.localeCompare(b.key));
   };
 
-  // 執行提交 (不管有沒有衝突)
+  const buildRecords = () => {
+    const records: any[] = [];
+    entries.forEach(e => {
+      e.dates.forEach(d => {
+        let groups: string[] = [];
+        if (attendees.includes('student')) {
+          if (studentMode === 'same') {
+            groups = sameStudentsGroups;
+          } else {
+            groups = differentStudents[`${d}_${e.startTime}`] || [];
+          }
+        }
+        records.push({
+          entry: {
+            date: d,
+            startTime: e.startTime,
+            endTime: e.endTime,
+            needSetup: e.needSetup,
+            setupTime: e.setupTime,
+            needCleanup: e.needCleanup,
+            cleanupTime: e.cleanupTime,
+            venues: e.venues
+          },
+          groups
+        });
+      });
+    });
+    return records;
+  };
+
   const doSubmit = async (urgentReason: string) => {
     setLoading(true);
     setMessage(null);
     setConflicts(null);
 
-    const finalStudentGroups = studentMode === 'same' 
-      ? sameStudentsGroup 
-      : JSON.stringify(differentStudents);
+    const records = buildRecords();
 
     try {
       const res = await fetch('/api/booking', {
@@ -157,9 +173,8 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
           moduleKey: mod.key,
           data: {
             name, email, eventName, urgentReason,
-            entries: JSON.stringify(entries.map(({ id, ...rest }) => rest)),
             attendees: attendees.join(', '),
-            studentGroups: finalStudentGroups
+            records
           }
         }),
       });
@@ -168,7 +183,7 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
 
       setMessage({ type: 'ok', text: '提交成功 Submission successful' });
       setEventName(''); setEntries([{ id: Date.now(), dates: [], startTime: '', endTime: '', needSetup: false, setupTime: '', needCleanup: false, cleanupTime: '', venues: [] }]);
-      setAttendees([]); setSameStudentsGroup(''); setDifferentStudents({});
+      setAttendees([]); setSameStudentsGroups([]); setDifferentStudents({}); setTempSameGroup(''); setTempDiffGroups({});
       router.refresh();
     } catch (e) {
       setMessage({ type: 'err', text: '提交失敗 Submission failed' });
@@ -180,19 +195,13 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    // 基本檢查
     if (entries.some(e => e.dates.length === 0 || e.venues.length === 0 || !e.startTime || !e.endTime)) {
-      setMessage({ type: 'err', text: '請確保每個條目都有選擇日期、時間和場地' });
-      return;
+      setMessage({ type: 'err', text: '請確保每個條目都有選擇日期、時間和場地' }); return;
     }
     
-    // 14 天檢查
     const today = new Date(); today.setHours(0,0,0,0);
     const fourteenDaysLater = new Date(today); fourteenDaysLater.setDate(today.getDate() + 14);
-    let isLate = false;
-    entries.forEach(e => {
-      if (e.dates.some(d => new Date(d) < fourteenDaysLater)) isLate = true;
-    });
+    let isLate = entries.some(e => e.dates.some(d => new Date(d) < fourteenDaysLater));
 
     let urgentReason = '';
     if (isLate) {
@@ -202,53 +211,38 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
       urgentReason = input;
     }
 
-    // 學生檢查
     if (attendees.includes('student')) {
-      if (studentMode === 'same' && !sameStudentsGroup) {
-        setMessage({ type: 'err', text: '請選擇參與學生班別' }); return;
+      if (studentMode === 'same' && sameStudentsGroups.length === 0) {
+        setMessage({ type: 'err', text: '請選擇至少一個參與學生班別' }); return;
       }
       if (studentMode === 'different') {
         const slots = getAllSlots();
-        if (slots.some(s => !differentStudents[s.key])) {
-          setMessage({ type: 'err', text: '請為每個時段選擇學生班別' }); return;
+        if (slots.some(s => !differentStudents[s.key] || differentStudents[s.key].length === 0)) {
+          setMessage({ type: 'err', text: '請為每個時段選擇至少一個學生班別' }); return;
         }
       }
     }
 
-    // 衝突檢查 API
     setLoading(true);
-    
-    const finalStudentGroups = studentMode === 'same' 
-      ? sameStudentsGroup 
-      : JSON.stringify(differentStudents);
+    const records = buildRecords();
 
     try {
       const res = await fetch('/api/check-conflict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          entries: entries.map(({ id, ...rest }) => rest),
-          attendees: attendees.join(', '),
-          studentGroups: finalStudentGroups
-        })
+        body: JSON.stringify({ newRecords: records })
       });
       
-      // 加上這段：如果 HTTP 狀態不是 200，就把伺服器回傳的內容印出來
-      if (!res.ok) {
-        const errorText = await res.text();
-        console.error('API Error Response:', errorText);
-        throw new Error(`Server returned ${res.status}`);
-      }
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
 
       const data = await res.json();
       
       if (data.conflicts && data.conflicts.length > 0) {
         setConflicts(data.conflicts);
         setLoading(false);
-        return; 
+        return;
       }
       
-      // 無衝突，直接提交
       await doSubmit(urgentReason);
     } catch (err: any) {
       console.error('Fetch failed:', err);
@@ -262,7 +256,6 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
   return (
     <form onSubmit={submit} className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       
-      {/* 1. 基本資料 */}
       <div className="space-y-4">
         <h3 className="text-sm font-bold text-brand-800 border-b pb-2">1. 基本資料 Basic Info</h3>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -281,7 +274,6 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
         </div>
       </div>
 
-      {/* 2. 預約條目 (可疊加) */}
       <div className="space-y-4">
         <div className="flex justify-between items-center border-b pb-2">
           <h3 className="text-sm font-bold text-brand-800">2. 預約時段與場地 Booking Entries</h3>
@@ -320,7 +312,7 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
                   </label>
                   {entry.needSetup && (
                     <div className="flex gap-1 flex-1">
-                      <input type="time" required className={`${inputClass} py-1 text-xs`} value={entry.setupTime} onChange={e => updateEntry(entry.id, 'setupTime', e.target.value)} />
+                      <input type="time" required className={`${inputClass} py-1 text-xs max-w-[120px]`} value={entry.setupTime} onChange={e => updateEntry(entry.id, 'setupTime', e.target.value)} />
                     </div>
                   )}
                 </div>
@@ -352,7 +344,6 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
         ))}
       </div>
 
-      {/* 3. 參加者 */}
       <div className="space-y-4">
         <h3 className="text-sm font-bold text-brand-800 border-b pb-2">3. 參加者 Attendees</h3>
         <div className="flex flex-wrap gap-2">
@@ -370,7 +361,6 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
           ))}
         </div>
         
-        {/* 學生安排 */}
         {attendees.includes('student') && (
           <div className="bg-brand-50/50 p-4 rounded-xl border border-brand-100 space-y-3">
             <p className="text-[12px] font-semibold text-brand-800">學生安排 Student Arrangement</p>
@@ -388,26 +378,58 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
             {studentMode === 'same' ? (
               <div>
                 <label className="text-[11px] text-slate-600 block mb-1">選擇班別 / 群組</label>
-                <select className={inputClass} value={sameStudentsGroup} onChange={e => setSameStudentsGroup(e.target.value)} required>
-                  <option value="">請選擇...</option>
-                  {STUDENT_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
-                </select>
+                <div className="flex gap-2 mb-2">
+                  <select className={`${inputClass} py-1.5`} value={tempSameGroup} onChange={e => setTempSameGroup(e.target.value)}>
+                    <option value="">請選擇...</option>
+                    {STUDENT_OPTIONS.filter(g => !sameStudentsGroups.includes(g)).map(g => <option key={g} value={g}>{g}</option>)}
+                  </select>
+                  <button type="button" onClick={() => {
+                    if (tempSameGroup && !sameStudentsGroups.includes(tempSameGroup)) {
+                      setSameStudentsGroups([...sameStudentsGroups, tempSameGroup]);
+                      setTempSameGroup('');
+                    }
+                  }} className="px-3 py-1 bg-brand-600 text-white rounded text-[12px] whitespace-nowrap">+ 新增</button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {sameStudentsGroups.map(g => (
+                    <span key={g} className="inline-flex items-center gap-1 bg-brand-100 text-brand-800 px-2 py-1 rounded text-[12px]">
+                      {g}
+                      <button type="button" onClick={() => setSameStudentsGroups(prev => prev.filter(x => x !== g))} className="text-brand-500 hover:text-rose-500 font-bold">&times;</button>
+                    </span>
+                  ))}
+                </div>
               </div>
             ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-2">
+              <div className="space-y-3 max-h-60 overflow-y-auto pr-2">
                 <p className="text-[10px] text-slate-500">請為下方的每個「日期 + 時間」時段選擇學生：</p>
                 {getAllSlots().map(slot => (
-                  <div key={slot.key} className="flex items-center gap-3 bg-white p-2 rounded border">
-                    <span className="text-[11px] w-40 font-medium text-slate-600 truncate">{slot.label}</span>
-                    <select 
-                      className={`${inputClass} py-1 text-xs`} 
-                      value={differentStudents[slot.key] || ''} 
-                      onChange={e => setDifferentStudents({...differentStudents, [slot.key]: e.target.value})}
-                      required
-                    >
-                      <option value="">選擇班別...</option>
-                      {STUDENT_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
-                    </select>
+                  <div key={slot.key} className="bg-white p-2 rounded border">
+                    <span className="text-[11px] font-medium text-slate-600 block mb-1 truncate">{slot.label}</span>
+                    <div className="flex gap-2 mb-2">
+                      <select className={`${inputClass} py-1 text-xs`} value={tempDiffGroups[slot.key] || ''} onChange={e => setTempDiffGroups({...tempDiffGroups, [slot.key]: e.target.value})}>
+                        <option value="">請選擇...</option>
+                        {STUDENT_OPTIONS.filter(g => !(differentStudents[slot.key] || []).includes(g)).map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                      <button type="button" onClick={() => {
+                        const sel = tempDiffGroups[slot.key];
+                        if (sel && !(differentStudents[slot.key] || []).includes(sel)) {
+                          const cur = differentStudents[slot.key] || [];
+                          setDifferentStudents({...differentStudents, [slot.key]: [...cur, sel]});
+                          setTempDiffGroups({...tempDiffGroups, [slot.key]: ''});
+                        }
+                      }} className="px-2 py-1 bg-brand-600 text-white rounded text-[11px] whitespace-nowrap">+</button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {(differentStudents[slot.key] || []).map(g => (
+                        <span key={g} className="inline-flex items-center gap-1 bg-brand-100 text-brand-800 px-1.5 py-0.5 rounded text-[11px]">
+                          {g}
+                          <button type="button" onClick={() => {
+                            const cur = differentStudents[slot.key] || [];
+                            setDifferentStudents({...differentStudents, [slot.key]: cur.filter(x => x !== g)});
+                          }} className="text-brand-500 hover:text-rose-500 font-bold">&times;</button>
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -428,7 +450,6 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
         </button>
       </div>
 
-      {/* 衝突確認彈窗 */}
       {conflicts && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl max-h-[80vh] flex flex-col">
@@ -440,17 +461,13 @@ export default function RoomBookingForm({ mod }: { mod: ModuleDef }) {
               {conflicts.map((c, i) => (
                 <div key={i} className="bg-rose-50 border border-rose-100 p-3 rounded-lg text-sm">
                   <p><strong>日期 Date:</strong> {c.date}</p>
-                  
-                  {/* 新增：顯示衝突類型 */}
                   <p><strong>衝突類型 Type:</strong> 
                     <span className="ml-1 text-rose-700 font-semibold">
                       {c.type === 'both' ? '場地及學生 Venue & Students' : c.type === 'venue' ? '場地 Venue' : '學生 Students'}
                     </span>
                   </p>
-                  
                   {c.venue && <p><strong>場地 Venue:</strong> {c.venue}</p>}
                   {c.group && <p><strong>群組 Group:</strong> {c.group}</p>}
-                  
                   <p><strong>現有活動 Existing:</strong> {c.eventName} ({c.exTime})</p>
                   <p className="text-[11px] text-slate-500 mt-1">申請人: {c.applicant} ({c.email})</p>
                 </div>
